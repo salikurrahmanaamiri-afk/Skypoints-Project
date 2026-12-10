@@ -7,7 +7,7 @@ SkyPoints is a data engineering practice project that demonstrates how to ingest
 The project uses Python for ingestion and preprocessing, Snowflake for storage and SQL transformations, and pytest for basic validation.
 
 2. Architecture
-
+```text
 AUS.xlsx ─┐
 USA.xlsx ─┼──> Python Ingestion
 IND.xlsx ─┘  |
@@ -45,7 +45,7 @@ redemptions_sample.json
          |
          v
  STG_REDEMPTIONS
-
+```
 3. Technology Stack
 
 - Python
@@ -57,7 +57,7 @@ redemptions_sample.json
 - Git
 
 4. Project Structure
-
+```text
 SkyPoints-Project/
 │
 ├── data/
@@ -88,7 +88,7 @@ SkyPoints-Project/
 ├── pytest.ini
 ├── .gitignore
 └── README.md
-
+```
 5. Key Features
 
 Member Data Ingestion
