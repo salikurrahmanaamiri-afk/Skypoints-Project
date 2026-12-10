@@ -191,19 +191,28 @@ Place the following files in "data/raw/":
 
 Create Snowflake objects
 
-Execute the SQL files in the following order:
+Execute:
 
 1. "01_create_tables.sql"
-2. "02_process_members.sql"
-3. "03_latest_record_wins_demo.sql"
-4. "04_process_redemptions.sql"
-5. "05_data_quality_checks.sql"
 
-Run the Python pipeline
+Load source data
+
+Run the Python pipeline:
 
 python run_pipeline.py
 
-Run tests
+This loads member and redemption data into the RAW and STAGING layers.
+
+Execute SQL transformations
+
+After loading the data, execute:
+
+1. "02_process_members.sql"
+2. "03_latest_record_wins_demo.sql"
+3. "04_process_redemptions.sql"
+4. "05_data_quality_checks.sql"
+
+Run automated tests
 
 pytest -v
 
