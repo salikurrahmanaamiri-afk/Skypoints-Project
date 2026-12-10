@@ -1,6 +1,5 @@
 import pandas as pd
 
-
 COUNTRY_COLUMN_MAP = {
     "AUS": {
         "Unique ID": "SOURCE_MEMBER_ID",
@@ -28,6 +27,18 @@ COUNTRY_COLUMN_MAP = {
     },
 }
 
+# Optional fields supported if a source provides them.
+OPTIONAL_COLUMN_MAP = {
+    "Agent Name": "AGENT_NAME",
+    "Agent_Name": "AGENT_NAME",
+    "State": "STATE",
+    "Country": "COUNTRY_CODE",
+    "Post Code": "POST_CODE",
+    "Post_Code": "POST_CODE",
+    "Active Member": "IS_ACTIVE",
+    "FLAG": "IS_ACTIVE",
+}
+
 
 def parse_date(value, country):
     if pd.isna(value):
@@ -35,8 +46,7 @@ def parse_date(value, country):
 
     if country == "USA":
         date_string = "".join(
-            char for char in str(value)
-            if char.isdigit()
+            char for char in str(value) if char.isdigit()
         ).zfill(8)
 
         return pd.to_datetime(
@@ -49,7 +59,6 @@ def parse_date(value, country):
 
 
 def normalize_member_data(raw_df: pd.DataFrame):
-
     normalized_dfs = []
 
     standard_columns = [
@@ -59,6 +68,11 @@ def normalize_member_data(raw_df: pd.DataFrame):
         "DOB",
         "ENROLLMENT_DATE",
         "FLIGHT_DATE",
+        "AGENT_NAME",
+        "STATE",
+        "COUNTRY_CODE",
+        "POST_CODE",
+        "IS_ACTIVE",
         "MEMBER_TYPE",
     ]
 
@@ -69,26 +83,45 @@ def normalize_member_data(raw_df: pd.DataFrame):
     ]
 
     for country, column_mapping in COUNTRY_COLUMN_MAP.items():
-
         country_df = raw_df[
             raw_df["SOURCE_COUNTRY"] == country
         ].copy()
 
-        required_columns = (
-            list(column_mapping.keys()) + metadata_columns
-        )
+        # Include only optional fields actually present in the source.
+        available_mapping = {
+            **column_mapping,
+            **{
+                source: target
+                for source, target in OPTIONAL_COLUMN_MAP.items()
+                if source in country_df.columns
+            },
+        }
 
-        country_df = country_df[required_columns]
+        selected_columns = [
+            column
+            for column in available_mapping
+            if column in country_df.columns
+        ] + metadata_columns
 
+        country_df = country_df[selected_columns]
         country_df = country_df.rename(
-            columns=column_mapping
+            columns=available_mapping
         )
 
         for column in standard_columns:
             if column not in country_df.columns:
                 country_df[column] = pd.NA
 
-        for column in ["DOB", "ENROLLMENT_DATE", "FLIGHT_DATE"]:
+        # Country code falls back to source country.
+        country_df["COUNTRY_CODE"] = (
+            country_df["COUNTRY_CODE"].fillna(country)
+        )
+
+        for column in [
+            "DOB",
+            "ENROLLMENT_DATE",
+            "FLIGHT_DATE",
+        ]:
             country_df[column] = country_df[column].apply(
                 lambda value: parse_date(value, country)
             )
@@ -104,7 +137,6 @@ def normalize_member_data(raw_df: pd.DataFrame):
         ignore_index=True
     )
 
-    # Generate country-scoped member identifiers
     normalized_df["MEMBER_ID"] = (
         normalized_df["SOURCE_COUNTRY"].astype(str)
         + ":"
@@ -115,22 +147,25 @@ def normalize_member_data(raw_df: pd.DataFrame):
         normalized_df["MEMBER_ID"]
     )
 
-    # Validate each record
     valid_records = []
     rejected_records = []
 
     for _, row in normalized_df.iterrows():
-
         errors = []
 
         if pd.isna(row["SOURCE_MEMBER_ID"]):
             errors.append("MISSING_MEMBER_ID")
 
-        if pd.isna(row["MEMBER_NAME"]) or not str(row["MEMBER_NAME"]).strip():
+        if (
+            pd.isna(row["MEMBER_NAME"])
+            or not str(row["MEMBER_NAME"]).strip()
+        ):
             errors.append("MISSING_MEMBER_NAME")
 
         if pd.isna(row["ENROLLMENT_DATE"]):
-            errors.append("INVALID_OR_MISSING_ENROLLMENT_DATE")
+            errors.append(
+                "INVALID_OR_MISSING_ENROLLMENT_DATE"
+            )
 
         record = row.to_dict()
 
