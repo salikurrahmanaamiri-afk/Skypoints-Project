@@ -58,7 +58,7 @@ redemptions_sample.json
 
 4. Project Structure
 
-SkyPoints-Practice/
+SkyPoints-Project/
 │
 ├── data/
 │ └── raw/ # Input files (excluded from Git)
