@@ -1,5 +1,5 @@
 -- =====================================================
--- SKYPOINTS DATA ENGINEERING ASSESSMENT
+-- SKYPOINTS DATA ENGINEERING PRACTICE PROJECT
 -- DATABASE AND TABLE CREATION
 -- =====================================================
 

@@ -1,28 +1,29 @@
-from pathlib import Path
-import pandas as pd
-import json
+"""Print a local preview of the raw Excel and JSON input files."""
 
-# Locate the raw data folder
+import json
+from pathlib import Path
+
+import pandas as pd
+
 DATA_DIR = Path("data/raw")
 
-# Read Excel files
-for file in DATA_DIR.glob("*.xlsx"):
-    df = pd.read_excel(file)
 
-    print(f"\n{'=' * 50}")
-    print(f"FILE: {file.name}")
-    print(f"SHAPE: {df.shape}")
-    print("\nCOLUMNS:")
-    print(df.columns.tolist())
-    print("\nDATA:")
-    print(df.to_string(index=False))
+def main():
+    if not DATA_DIR.is_dir():
+        raise FileNotFoundError(f"Input folder not found: {DATA_DIR}")
 
-# Read redemption JSON
-json_file = DATA_DIR / "redemptions_sample.json"
+    for file_path in sorted(DATA_DIR.glob("*.xlsx")):
+        df = pd.read_excel(file_path, dtype=object, engine="openpyxl")
+        print(f"\n{'=' * 50}\nFILE: {file_path.name}\nSHAPE: {df.shape}")
+        print("COLUMNS:", df.columns.tolist())
+        print(df.to_string(index=False))
 
-with open(json_file, "r", encoding="utf-8") as f:
-    redemption_data = json.load(f)
+    json_path = DATA_DIR / "redemptions_sample.json"
+    if json_path.is_file():
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        print(f"\n{'=' * 50}\nFILE: {json_path.name}")
+        print(json.dumps(payload, indent=2))
 
-print(f"\n{'=' * 50}")
-print("FILE: redemptions_sample.json")
-print(json.dumps(redemption_data, indent=4))
+
+if __name__ == "__main__":
+    main()

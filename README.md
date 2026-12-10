@@ -1,254 +1,214 @@
-SkyPoints – Data Engineering Practice Project
+# SkyPoints – Data Engineering Project
 
-1. Project Overview
+## 1. Overview
 
-SkyPoints is a data engineering practice project that demonstrates how to ingest, standardize, validate, transform and load member and redemption data from multiple country-specific sources into Snowflake.
+SkyPoints is a hands-on data engineering practice project. It demonstrates ingestion, standardization, validation, Snowflake loading, SQL transformations, batch identification, and basic automated testing for member and redemption data.
 
-The project uses Python for ingestion and preprocessing, Snowflake for storage and SQL transformations, and pytest for basic validation.
+The project uses Python and Pandas for ingestion and preprocessing, Snowflake for storage and SQL transformations, and pytest for automated tests.
 
-2. Architecture
+## 2. Architecture
+
 ```text
 AUS.xlsx ─┐
-USA.xlsx ─┼──> Python Ingestion
-IND.xlsx ─┘  |
-             v
-     Data Normalization
-            |
-      Data Validation
-         /         \
-    Valid Data  Rejected Data
-        \ /
-         v
-   Snowflake RAW
-         |
-         v
- Snowflake STAGING
-         |
-         v
- SQL Transformations
-         |
-         v
- Country-specific Targets
+USA.xlsx ─┼──> Python ingestion -> normalization -> validation
+IND.xlsx ─┘                                  |             |
+                                      Valid records   Rejected records
+                                             |             |
+                                             v             v
+                                      RAW / STAGING    RAW rejected table
+                                             |
+                                             v
+                                    SQL transformations
+                                             |
+                                             v
+                                  Country-specific targets
 
---> Redemption data follows a separate ingestion path:
-
-redemptions_sample.json
-         |
-         v
- Python JSON Loader
-        |
-         v
- RAW_REDEMPTIONS
-         |
-         v
- JSON Flattening
-         |
-         v
- STG_REDEMPTIONS
+redemptions_sample.json -> Python JSON loader -> RAW_REDEMPTIONS
+                                              -> JSON flattening
+                                              -> STG_REDEMPTIONS
 ```
-3. Technology Stack
 
-- Python
-- Pandas
-- Snowflake
-- Snowflake Connector for Python
+## 3. Technology
+
+- Python 3.10+
+- Pandas, NumPy, openpyxl
+- Snowflake and Snowflake Connector for Python
 - SQL
 - pytest
 - Git
 
-4. Project Structure
+## 4. Project structure
+
 ```text
 SkyPoints-Project/
-│
 ├── data/
-│ └── raw/ # Input files (excluded from Git)
-│
+│   └── raw/                     # Local input data; excluded from Git
 ├── src/
-│ ├── ingestion.py
-│ ├── normalization.py
-│ ├── snowflake_connection.py
-│ └── snowflake_loader.py
-│
+│   ├── __init__.py
+│   ├── batch_ids.py
+│   ├── ingestion.py
+│   ├── normalization.py
+│   ├── snowflake_connection.py
+│   └── snowflake_loader.py
 ├── sql/
-│ ├── 01_create_tables.sql
-│ ├── 02_process_members.sql
-│ ├── 03_latest_record_wins_demo.sql
-│ ├── 04_process_redemptions.sql
-│ └── 05_data_quality_checks.sql
-│
+│   ├── 01_create_tables.sql
+│   ├── 02_process_members.sql
+│   ├── 03_latest_record_wins_demo.sql
+│   ├── 04_process_redemptions.sql
+│   └── 05_data_quality_checks.sql
 ├── tests/
-│ ├── test_ingestion.py
-│ ├── test_normalization.py
-│ └── test_batch_ids.py
-│
+│   ├── conftest.py
+│   ├── test_batch_ids.py
+│   ├── test_ingestion.py
+│   └── test_normalization.py
 ├── docs/
-├── run_pipeline.py
-├── inspect_data.py
-├── test_connection.py
-├── pytest.ini
+│   └── data_dictionary.md
+├── .env.example
 ├── .gitignore
-└── README.md
+├── inspect_data.py
+├── pytest.ini
+├── README.md
+├── requirements.txt
+├── run_pipeline.py
+└── test_connection.py
 ```
-5. Key Features
 
-Member Data Ingestion
+## 5. Main capabilities
 
-- Reads Excel files from Australia, USA and India.
-- Adds source-country and source-file metadata.
-- Combines records into a common dataset.
+### Member ingestion and standardization
 
-Data Normalization and Validation
+- Reads Australia, USA, and India Excel files.
+- Adds source country, source file, and source row metadata.
+- Maps country-specific column names to a canonical schema.
+- Parses country-specific date formats, including USA `MMDDYYYY` values.
+- Creates country-scoped member keys such as `AUS:1` and `IND:1`.
+- Separates accepted and rejected records with rejection reasons.
 
-- Maps country-specific column names into a standard schema.
-- Parses different date formats.
-- Generates country-scoped member IDs.
-- Separates valid and rejected records.
-- Captures rejection reasons.
+### Snowflake loading
 
-Snowflake Integration
+- Preserves source member rows in `RAW.RAW_MEMBERS`.
+- Loads accepted standardized rows into `STAGING.STG_MEMBERS`.
+- Stores rejected rows in `RAW.REJECTED_RECORDS_V2`.
+- Uses a transaction for each member batch and rolls back on failure.
 
-- Loads original member records into the RAW layer.
-- Loads validated records into STAGING.
-- Stores rejected records separately.
-- Uses transactions to commit or roll back the member batch.
+### Redemption processing
 
-Redemption Processing
+- Reads the nested JSON feed.
+- Preserves the complete payload in `RAW.RAW_REDEMPTIONS`.
+- Flattens transactions into `STAGING.STG_REDEMPTIONS`.
 
-- Reads nested redemption JSON.
-- Preserves the original payload in RAW.
-- Flattens redemption transactions into STAGING.
+### SQL transformations and checks
 
-SQL Transformations
+- Calculates member age and 90-day flight inactivity flag.
+- Loads members into country-specific target tables.
+- Includes a synthetic latest-source-update-wins example.
+- Includes SQL checks for missing values, duplicates, invalid dates, country routing, rejected rows, and redemption values.
 
-- Calculates member age.
-- Identifies stale members using a 90-day flight inactivity threshold.
-- Routes members into country-specific target tables.
-- Demonstrates latest-record-wins processing.
+## 6. Snowflake objects
 
-Batch Management
+Database: `SKYPOINTS_DB`
 
-- Generates deterministic batch identifiers using SHA-256.
-- Prevents previously loaded batches from being loaded again.
+| Schema | Purpose |
+|---|---|
+| `RAW` | Original source payloads and rejected records |
+| `STAGING` | Standardized member and flattened redemption records |
+| `TARGET` | Country-specific member targets |
 
-Data Quality
+Main tables include `RAW_MEMBERS`, `RAW_REDEMPTIONS`, `REJECTED_RECORDS_V2`, `STG_MEMBERS`, `STG_REDEMPTIONS`, `TARGET_IND`, `TARGET_USA`, and `TARGET_AUS`.
 
-Includes 13 SQL checks covering missing values, duplicate keys, invalid dates, country mismatches, rejected records and redemption validation.
+## 7. Setup
 
-6. Snowflake Database Design
+### Create and activate a virtual environment
 
-Database: "SKYPOINTS_DB"
+Windows PowerShell:
 
-Schema| Purpose
-RAW| Original source data and rejected records
-STAGING| Standardized and validated data
-TARGET| Country-specific member target tables
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
 
-Key tables:
+Install dependencies:
 
-- "RAW_MEMBERS"
-- "RAW_REDEMPTIONS"
-- "REJECTED_RECORDS_V2"
-- "STG_MEMBERS"
-- "STG_REDEMPTIONS"
-- "TARGET_IND"
-- "TARGET_USA"
-- "TARGET_AUS"
+```powershell
+python -m pip install -r requirements.txt
+```
 
-7. Setup and Execution
+### Configure Snowflake credentials
 
-Prerequisites
+Copy `.env.example` to `.env` and enter your own account details. Never commit `.env` or share credentials.
 
-- Python 3.10 or later
-- Snowflake account
-- Snowflake warehouse and database permissions
+The connector uses password authentication when `SNOWFLAKE_PASSWORD` is set; otherwise it uses browser-based external authentication.
 
-Install dependencies
+### Add input data
 
-pip install pandas numpy openpyxl pytest snowflake-connector-python python-dotenv
+Place the following files in `data/raw/`:
 
-Configure credentials
+- `AUS.xlsx`
+- `USA.xlsx`
+- `IND.xlsx`
+- `redemptions_sample.json`
 
-Create a ".env" file in the project root:
+These source files are intentionally not included in this repository. Do not upload assessment data or any confidential/company data unless you have permission to share it.
 
-SNOWFLAKE_ACCOUNT=your_account
-SNOWFLAKE_USER=your_username
-SNOWFLAKE_PASSWORD=your_password
-SNOWFLAKE_WAREHOUSE=your_warehouse
-SNOWFLAKE_DATABASE=SKYPOINTS_DB
-SNOWFLAKE_SCHEMA=your_schema
-SNOWFLAKE_ROLE=your_role
+## 8. Execution order
 
-Do not commit ".env" or credentials to Git.
+1. In a Snowflake worksheet, execute `sql/01_create_tables.sql`.
+2. Run the Python ingestion pipelines:
 
-Prepare source data
+   ```powershell
+   python run_pipeline.py
+   ```
 
-Place the following files in "data/raw/":
+3. Execute `sql/02_process_members.sql`.
+4. Execute `sql/03_latest_record_wins_demo.sql` to see the separate synthetic cross-country example.
+5. Execute `sql/04_process_redemptions.sql` to inspect redemption transactions and possible member matches.
+6. Execute `sql/05_data_quality_checks.sql`.
 
-- "AUS.xlsx"
-- "USA.xlsx"
-- "IND.xlsx"
-- "redemptions_sample.json"
+Optional local inspection and connectivity check:
 
-Create Snowflake objects
+```powershell
+python inspect_data.py
+python test_connection.py
+```
 
-Execute:
+## 9. Automated tests
 
-1. "01_create_tables.sql"
+Run:
 
-Load source data
-
-Run the Python pipeline:
-
-python run_pipeline.py
-
-This loads member and redemption data into the RAW and STAGING layers.
-
-Execute SQL transformations
-
-After loading the data, execute:
-
-1. "02_process_members.sql"
-2. "03_latest_record_wins_demo.sql"
-3. "04_process_redemptions.sql"
-4. "05_data_quality_checks.sql"
-
-Run automated tests
-
+```powershell
 pytest -v
+```
 
-8. Validation Results
+The tests use temporary Excel files and in-memory Pandas fixtures. They do not require the private `data/raw/` files or a live Snowflake connection.
 
-Test results from the current practice dataset:
+The project test suite covers:
 
-- 9 raw member records processed.
-- 8 valid member records.
-- 1 rejected member record.
-- 1 redemption JSON payload loaded.
-- 2 redemption transactions flattened.
-- 8 automated Python tests passed.
+- Three-country Excel ingestion and source metadata.
+- Normalization and valid/rejected record separation.
+- USA date parsing.
+- Deterministic and separate member/redemption batch IDs.
 
-The rejected record demonstrates handling of an invalid enrollment date.
+## 10. Demonstrated sample outcome
 
-The SQL data quality checks returned no issues for the tested duplicate, missing-value, country-routing and redemption validation checks.
+In the small local sample previously used for this project:
 
-9. Design Considerations
+- 9 member source rows were read.
+- 8 member rows passed the implemented validation rules.
+- 1 member row was rejected due to an invalid enrollment date.
+- 1 redemption JSON payload contained 2 transactions.
+- 8 Python tests passed.
 
-- Source metadata is retained for traceability.
-- Country-specific member IDs prevent collisions between source systems.
-- Original redemption JSON is preserved before flattening.
-- Rejected records are stored with error codes and rejection reasons.
-- Database transactions protect the member-loading operation from partial commits.
-- Batch identifiers support repeat-run detection.
+These are sample-run observations, not guaranteed outcomes for different input files.
 
-10. Current Scope and Limitations
+## 11. Important design notes and limitations
 
-This is a practice implementation using a small sample dataset.
+- Member identifiers are country-scoped because source IDs can repeat between countries.
+- Member and redemption batches have separate deterministic content-based IDs.
+- Duplicate-load protection checks whether the batch already exists. This check-then-insert approach is not concurrency-safe; production use would need stronger coordination or enforced idempotency.
+- The current member target merge uses latest ingestion time as its precedence rule. It does not claim to use source-update time because the current input files do not supply a reliable source update timestamp.
+- The sample redemption feed contains a member ID but no source-country identifier. A source member ID may therefore match more than one country. The redemption SQL reports candidate matches rather than silently selecting an arbitrary member. A definitive join requires country/source-system context or a globally unique member ID in the feed.
+- The validation rules are intentionally limited to the implemented checks. Production use would require agreed business rules, stronger data-quality handling, orchestration, monitoring, security controls, and CI/CD.
 
-- The source data is not representative of production-scale volumes.
-- Duplicate-load protection uses a batch existence check; concurrent executions would require stronger coordination.
-- Data validation covers the implemented business rules, not every possible data-quality scenario.
-- Production deployment, orchestration, monitoring and automated CI/CD are outside the current scope.
+## 12. Project purpose
 
-11. Author
-
-Developed as a hands-on Data Engineering practice project to demonstrate Python-based ingestion, SQL transformations, Snowflake integration, data quality and testing.
+This is a learning and demonstration project built to practice Python-based ingestion, SQL transformations, Snowflake integration, data quality, testing, and explaining engineering trade-offs.

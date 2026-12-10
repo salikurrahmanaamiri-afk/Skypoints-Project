@@ -1,16 +1,16 @@
-# Python virtual environment
+# Virtual environments
 .venv/
 venv/
 
-# Python cache
+# Python cache and test artifacts
 __pycache__/
 *.py[cod]
-
-# Pytest
 .pytest_cache/
+.coverage
 
-# Environment credentials
+# Credentials
 .env
 
-# Raw assessment data
-data/raw/
+# Local source data (not redistributed)
+data/raw/*
+!data/raw/.gitkeep

@@ -25,6 +25,8 @@ SET
 
 -- STEP 2: Merge India members.
 -- Keep the latest ingested staging record per MEMBER_ID.
+-- This is ingestion-time precedence, not source-update-time precedence.
+-- SOURCE_UPDATED_AT is not populated by the current source files/loader.
 
 MERGE INTO SKYPOINTS_DB.TARGET.TARGET_IND AS T
 USING (

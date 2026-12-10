@@ -1,3 +1,5 @@
+"""Map country-specific member records to a common schema and validate them."""
+
 import pandas as pd
 
 COUNTRY_COLUMN_MAP = {
@@ -27,7 +29,6 @@ COUNTRY_COLUMN_MAP = {
     },
 }
 
-# Optional fields supported if a source provides them.
 OPTIONAL_COLUMN_MAP = {
     "Agent Name": "AGENT_NAME",
     "Agent_Name": "AGENT_NAME",
@@ -39,144 +40,96 @@ OPTIONAL_COLUMN_MAP = {
     "FLAG": "IS_ACTIVE",
 }
 
+STANDARD_COLUMNS = [
+    "SOURCE_MEMBER_ID", "MEMBER_NAME", "TIER_CODE", "DOB",
+    "ENROLLMENT_DATE", "FLIGHT_DATE", "AGENT_NAME", "STATE",
+    "COUNTRY_CODE", "POST_CODE", "IS_ACTIVE", "MEMBER_TYPE",
+]
+METADATA_COLUMNS = ["SOURCE_COUNTRY", "SOURCE_FILE", "SOURCE_ROW_NUMBER"]
 
-def parse_date(value, country):
+
+def parse_date(value, country: str):
+    """Parse a source date; USA numeric dates use MMDDYYYY convention."""
     if pd.isna(value):
         return pd.NaT
 
     if country == "USA":
-        date_string = "".join(
-            char for char in str(value) if char.isdigit()
-        ).zfill(8)
-
-        return pd.to_datetime(
-            date_string,
-            format="%m%d%Y",
-            errors="coerce"
-        )
+        digits = "".join(char for char in str(value) if char.isdigit())
+        if not digits or len(digits) > 8:
+            return pd.NaT
+        date_string = digits.zfill(8)
+        return pd.to_datetime(date_string, format="%m%d%Y", errors="coerce")
 
     return pd.to_datetime(value, errors="coerce")
 
 
 def normalize_member_data(raw_df: pd.DataFrame):
-    normalized_dfs = []
+    """Return (valid_records, rejected_records) using the agreed business rules."""
+    required_metadata = set(METADATA_COLUMNS)
+    missing_metadata = required_metadata.difference(raw_df.columns)
+    if missing_metadata:
+        raise ValueError(f"Missing ingestion metadata columns: {sorted(missing_metadata)}")
 
-    standard_columns = [
-        "SOURCE_MEMBER_ID",
-        "MEMBER_NAME",
-        "TIER_CODE",
-        "DOB",
-        "ENROLLMENT_DATE",
-        "FLIGHT_DATE",
-        "AGENT_NAME",
-        "STATE",
-        "COUNTRY_CODE",
-        "POST_CODE",
-        "IS_ACTIVE",
-        "MEMBER_TYPE",
-    ]
+    normalized_frames = []
+    for country, country_mapping in COUNTRY_COLUMN_MAP.items():
+        country_df = raw_df.loc[raw_df["SOURCE_COUNTRY"] == country].copy()
+        if country_df.empty:
+            continue
 
-    metadata_columns = [
-        "SOURCE_COUNTRY",
-        "SOURCE_FILE",
-        "SOURCE_ROW_NUMBER",
-    ]
-
-    for country, column_mapping in COUNTRY_COLUMN_MAP.items():
-        country_df = raw_df[
-            raw_df["SOURCE_COUNTRY"] == country
-        ].copy()
-
-        # Include only optional fields actually present in the source.
-        available_mapping = {
-            **column_mapping,
-            **{
-                source: target
-                for source, target in OPTIONAL_COLUMN_MAP.items()
-                if source in country_df.columns
-            },
+        available_optional = {
+            source: target
+            for source, target in OPTIONAL_COLUMN_MAP.items()
+            if source in country_df.columns
         }
+        mapping = {**country_mapping, **available_optional}
+        selected = [column for column in mapping if column in country_df.columns]
+        selected += METADATA_COLUMNS
+        country_df = country_df[selected].rename(columns=mapping)
 
-        selected_columns = [
-            column
-            for column in available_mapping
-            if column in country_df.columns
-        ] + metadata_columns
-
-        country_df = country_df[selected_columns]
-        country_df = country_df.rename(
-            columns=available_mapping
-        )
-
-        for column in standard_columns:
+        for column in STANDARD_COLUMNS:
             if column not in country_df.columns:
                 country_df[column] = pd.NA
 
-        # Country code falls back to source country.
-        country_df["COUNTRY_CODE"] = (
-            country_df["COUNTRY_CODE"].fillna(country)
-        )
-
-        for column in [
-            "DOB",
-            "ENROLLMENT_DATE",
-            "FLIGHT_DATE",
-        ]:
+        country_df["COUNTRY_CODE"] = country_df["COUNTRY_CODE"].fillna(country)
+        for column in ("DOB", "ENROLLMENT_DATE", "FLIGHT_DATE"):
             country_df[column] = country_df[column].apply(
                 lambda value: parse_date(value, country)
             )
 
-        country_df = country_df[
-            standard_columns + metadata_columns
-        ]
+        normalized_frames.append(country_df[STANDARD_COLUMNS + METADATA_COLUMNS])
 
-        normalized_dfs.append(country_df)
+    if not normalized_frames:
+        empty_columns = STANDARD_COLUMNS + METADATA_COLUMNS + ["MEMBER_ID", "SOURCE_MEMBER_KEY"]
+        return pd.DataFrame(columns=empty_columns), pd.DataFrame(
+            columns=empty_columns + ["ERROR_CODE", "REJECTION_REASON"]
+        )
 
-    normalized_df = pd.concat(
-        normalized_dfs,
-        ignore_index=True
-    )
-
-    normalized_df["MEMBER_ID"] = (
-        normalized_df["SOURCE_COUNTRY"].astype(str)
+    normalized = pd.concat(normalized_frames, ignore_index=True)
+    normalized["MEMBER_ID"] = (
+        normalized["SOURCE_COUNTRY"].astype(str)
         + ":"
-        + normalized_df["SOURCE_MEMBER_ID"].astype(str)
+        + normalized["SOURCE_MEMBER_ID"].astype("string").fillna("")
     )
+    normalized["SOURCE_MEMBER_KEY"] = normalized["MEMBER_ID"]
 
-    normalized_df["SOURCE_MEMBER_KEY"] = (
-        normalized_df["MEMBER_ID"]
-    )
-
-    valid_records = []
-    rejected_records = []
-
-    for _, row in normalized_df.iterrows():
+    valid_rows, rejected_rows = [], []
+    for row in normalized.to_dict(orient="records"):
         errors = []
+        source_id = row["SOURCE_MEMBER_ID"]
+        member_name = row["MEMBER_NAME"]
 
-        if pd.isna(row["SOURCE_MEMBER_ID"]):
+        if pd.isna(source_id) or not str(source_id).strip():
             errors.append("MISSING_MEMBER_ID")
-
-        if (
-            pd.isna(row["MEMBER_NAME"])
-            or not str(row["MEMBER_NAME"]).strip()
-        ):
+        if pd.isna(member_name) or not str(member_name).strip():
             errors.append("MISSING_MEMBER_NAME")
-
         if pd.isna(row["ENROLLMENT_DATE"]):
-            errors.append(
-                "INVALID_OR_MISSING_ENROLLMENT_DATE"
-            )
-
-        record = row.to_dict()
+            errors.append("INVALID_OR_MISSING_ENROLLMENT_DATE")
 
         if errors:
-            record["ERROR_CODE"] = "DATA_VALIDATION_FAILED"
-            record["REJECTION_REASON"] = "; ".join(errors)
-            rejected_records.append(record)
+            row["ERROR_CODE"] = "DATA_VALIDATION_FAILED"
+            row["REJECTION_REASON"] = "; ".join(errors)
+            rejected_rows.append(row)
         else:
-            valid_records.append(record)
+            valid_rows.append(row)
 
-    valid_df = pd.DataFrame(valid_records)
-    rejected_df = pd.DataFrame(rejected_records)
-
-    return valid_df, rejected_df
+    return pd.DataFrame(valid_rows), pd.DataFrame(rejected_rows)
